@@ -23,8 +23,8 @@ android {
         applicationId = "dev.egarcia.harness"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.9.0-test"
+        versionCode = 6
+        versionName = "0.9.1-test"
         ndk {
             // Local Whisper is built for real phones (arm64) and the emulator (x86_64) only; models are downloaded later.
             // -PabiOnly=arm64-v8a builds the smaller phone-only APK (about 2 MB less than the universal one).
