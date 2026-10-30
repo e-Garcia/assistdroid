@@ -25,6 +25,8 @@ import dev.egarcia.harness.voice.VoiceState
 import dev.egarcia.harness.agent.AgentResult
 import dev.egarcia.harness.agent.AgentRunner
 import dev.egarcia.harness.agent.FollowUp
+import dev.egarcia.harness.agent.GuideRunState
+import dev.egarcia.harness.agent.GuideRunner
 import dev.egarcia.harness.agent.LineKind
 import dev.egarcia.harness.agent.RunState
 import dev.egarcia.harness.agent.UiLine
@@ -51,6 +53,8 @@ class MainActivity : Activity() {
     private lateinit var action: ActionButton
     private lateinit var clear: Button
     private lateinit var banner: TextView
+    private lateinit var modeToggle: Button
+    private lateinit var brief: EditText
     private lateinit var mic: MicButton
     private lateinit var voice: VoiceInput
     private var voiceBase = ""
@@ -77,16 +81,32 @@ class MainActivity : Activity() {
         }
         clear = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
             text = "Clear"
-            setOnClickListener { AgentRunner.clear() }
+            setOnClickListener { if (ModePrefs.guide(this@MainActivity)) GuideRunner.clear() else AgentRunner.clear() }
         }
         val settings = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
             text = "Settings"
             setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
         }
+        modeToggle = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            setOnClickListener {
+                if (!anyRunning()) {
+                    ModePrefs.setGuide(this@MainActivity, !ModePrefs.guide(this@MainActivity))
+                    renderMode()
+                }
+            }
+        }
+        brief = EditText(this).apply {
+            hint = "Optional: context for this task (pages to use, what you already tried)"
+            textSize = 14f
+            minLines = 1
+            maxLines = 4
+            visibility = View.GONE
+        }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(modeToggle)
             addView(clear)
             addView(settings)
         }
@@ -142,6 +162,7 @@ class MainActivity : Activity() {
                 topMargin = dp(8)
                 bottomMargin = dp(8)
             })
+            addView(brief)
             addView(inputRow)
         }
         val padded = LinearLayout(this).apply {
@@ -165,7 +186,8 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main).also { uiScope = it }
-        scope.launch { AgentRunner.state.collect(::render) }
+        scope.launch { AgentRunner.state.collect { if (!ModePrefs.guide(this@MainActivity)) render(it) } }
+        scope.launch { GuideRunner.state.collect { if (ModePrefs.guide(this@MainActivity)) renderGuide(it) } }
     }
 
     override fun onStop() {
@@ -179,6 +201,7 @@ class MainActivity : Activity() {
         super.onResume()
         // Voice input is optional: the microphone appears only once it is turned on in Settings.
         mic.visibility = if (VoicePrefs.mode(this) == VoiceMode.OFF) View.GONE else View.VISIBLE
+        renderMode()
         refreshStatus()
     }
 
@@ -201,12 +224,17 @@ class MainActivity : Activity() {
 
     private fun onActionClicked() {
         voice.cancel()
-        if (AgentRunner.isRunning) {
+        if (anyRunning()) {
             AgentRunner.stop()
+            GuideRunner.stop()
             return
         }
         val text = input.text.toString().trim()
         if (text.isEmpty()) return
+        if (ModePrefs.guide(this)) {
+            startGuide(text)
+            return
+        }
         val state = AgentRunner.state.value
         val pending = state.result as? AgentResult.NeedsUser
         val task = if (pending != null) FollowUp.compose(state.task.orEmpty(), pending.question, text) else text
@@ -225,7 +253,44 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun renderAction(running: Boolean = AgentRunner.isRunning) {
+    private fun anyRunning() = AgentRunner.isRunning || GuideRunner.isRunning
+
+    private fun startGuide(text: String) {
+        // Leave the chat first so the guide's first screen is the user's own screen, not this one.
+        when (GuideRunner.start(applicationContext, text, brief.text.toString().trim().ifEmpty { null }, startDelayMs = 700)) {
+            AgentRunner.StartResult.STARTED -> {
+                input.text.clear()
+                moveTaskToBack(true)
+            }
+            AgentRunner.StartResult.NO_ACCESSIBILITY -> { toast("Turn on the accessibility service first"); SetupActions.openChecklist(this) }
+            AgentRunner.StartResult.NO_LLM -> { toast("Set up the model first"); SetupActions.openChecklist(this) }
+            AgentRunner.StartResult.BUSY -> toast("A task is already running")
+            AgentRunner.StartResult.LOCKED -> toast("Unlock the phone first")
+        }
+    }
+
+    /** Guide mode shows the steps on your own screen and you do them; Do-it mode acts for you. */
+    private fun renderMode() {
+        val guide = ModePrefs.guide(this)
+        modeToggle.text = if (guide) "Mode: Guide me" else "Mode: Do it"
+        brief.visibility = if (guide) View.VISIBLE else View.GONE
+        if (guide) renderGuide(GuideRunner.state.value) else render(AgentRunner.state.value)
+    }
+
+    private fun renderGuide(state: GuideRunState) {
+        renderAction(state.running)
+        input.isEnabled = !state.running
+        brief.isEnabled = !state.running
+        input.hint = "What do you want to learn to do on this phone?"
+        clear.visibility = if (state.lines.isEmpty() || state.running) View.GONE else View.VISIBLE
+        log.removeAllViews()
+        state.lines.forEach { log.addView(lineView(it)) }
+        statusLine = null
+        scroll.post { scroll.scrollTo(0, log.bottom) }
+        refreshStatus()
+    }
+
+    private fun renderAction(running: Boolean = anyRunning()) {
         action.render(running, canRun = input.text.isNotBlank())
     }
 
@@ -314,5 +379,17 @@ class MainActivity : Activity() {
 
     private companion object {
         const val REQUEST_MIC = 77
+    }
+}
+
+/** Which mode the chat screen starts tasks in: guide (the user acts, the app explains) or do-it. Guide is the default. */
+object ModePrefs {
+    private const val FILE = "mode"
+    private const val KEY = "guide"
+    fun guide(context: android.content.Context): Boolean =
+        runCatching { context.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE).getBoolean(KEY, true) }.getOrDefault(true)
+
+    fun setGuide(context: android.content.Context, guide: Boolean) {
+        context.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE).edit().putBoolean(KEY, guide).apply()
     }
 }

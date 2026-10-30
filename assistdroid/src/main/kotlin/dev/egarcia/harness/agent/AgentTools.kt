@@ -102,6 +102,7 @@ internal object AgentTools {
                 mapOf(
                     "instruction" to string("One short, plain-language instruction, e.g. 'Tap the Mail icon'"),
                     "ref" to string("Optional ref of the element this step is about, from the latest screen"),
+                    "why" to string("One short sentence: why this step matters or what the user will see next"),
                 ),
                 listOf("instruction"),
             ),
@@ -109,7 +110,7 @@ internal object AgentTools {
         add(
             tool(
                 "ask_user",
-                "Ask the user a question only they can answer, or hand back control on a screen you cannot see past (login, captcha, permission prompt).",
+                "Ask the user a question only they can answer and END the session. Not for waiting: for a captcha, login or permission prompt use point_to.",
                 mapOf("question" to string("What you need from the user")),
                 listOf("question"),
             ),

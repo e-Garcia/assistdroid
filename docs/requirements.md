@@ -145,17 +145,17 @@ is not started. Read ADR 0007 in full before picking any of these up.
   accessibility bounds. Two real bugs only that live run caught are logged in ADR 0007's Consequences.
   Known gaps, not yet handled: a target near the screen edge (the bubble can run off-screen), a foldable's
   second display, and no entry/exit animation.
-- **FR-72** *(not started)*: Mode selection. Today guide mode is only reachable via the adb broadcast added for
+- **FR-72** *(implemented 0.9.0: "Mode: Guide me / Do it" toggle on the chat screen, guide is the default)*: Mode selection. Today guide mode is only reachable via the adb broadcast added for
   the PoC (`RUN_GUIDE`/`STOP_GUIDE`, `scripts/run_guide.py`) — there is no way to reach it from the phone itself.
   Needs: a way for the user to pick a mode (explicit toggle next to the task box is the simplest correct start;
   inferring it from phrasing, e.g. "how do I..." implies guide, is a nice-to-have on top, not a replacement,
   since a wrong inference with no override is worse than asking). Depends on nothing else in this section.
-- **FR-73** *(not started)*: Chat-UI integration for guide mode. `GuideRunState` exists (mirrors `RunState`) but
+- **FR-73** *(implemented 0.9.0: steps and their reasons appear in the chat, Stop works, optional task context box)*: Chat-UI integration for guide mode. `GuideRunState` exists (mirrors `RunState`) but
   nothing reads it — `MainActivity`'s chat screen only drives `AgentRunner` today. Needs: the chat screen (or a
   dedicated guide screen) showing the current step's instruction text, a way to cancel (`GuideRunner.stop()`
   already works, just isn't wired to a button), and the floating-overlay entry point (`OverlayController`) for
   starting a guide session the same way it starts a do-mode task. Depends on FR-72 for how a session starts.
-- **FR-74** *(not started)*: Unify the run lock. `GuideRunner.start()` already checks `AgentRunner.isRunning`
+- **FR-74** *(implemented 0.9.0, both runners check each other)*: Unify the run lock. `GuideRunner.start()` already checks `AgentRunner.isRunning`
   one-way; `AgentRunner.start()` does not check `GuideRunner.isRunning` back. Needs a single shared lock so a
   do-mode task and a guide-mode session can never run at once regardless of which one started second. Small,
   should land before FR-73 ships to a real user.

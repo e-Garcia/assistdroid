@@ -61,7 +61,8 @@ object AgentRunner {
     /** [display] is what the chat shows as the user's message when [task] carries extra follow-up context. */
     @Synchronized
     fun start(context: Context, task: String, display: String = task, startDelayMs: Long = 0): StartResult {
-        if (isRunning) return StartResult.BUSY
+        // One controller at a time, in both directions (GuideRunner.start checks this runner too).
+        if (isRunning || GuideRunner.isRunning) return StartResult.BUSY
         val automation = HarnessAccessibilityService.automation ?: return StartResult.NO_ACCESSIBILITY
         val config = LlmConfigStore.load(context) ?: return StartResult.NO_LLM
         if (automation.isLockedOrAsleep()) return StartResult.LOCKED

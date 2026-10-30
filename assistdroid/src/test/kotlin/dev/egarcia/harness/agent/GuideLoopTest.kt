@@ -139,4 +139,48 @@ class GuideLoopTest {
         val result = GuideLoop(observer::observe, llm, awaitAdvance = observer::awaitAdvance).run("t")
         assertEquals(AgentResult.Done("Here is what I found.", 2), result)
     }
+
+    @Test
+    fun whyIsCarriedOnTheStep() = runTest {
+        val observer = FakeObserver(listOf(screen("web", "Search")))
+        val events = mutableListOf<GuideEvent>()
+        val llm = ScriptedLlm(listOf({ call("point_to", "{\"ref\":\"e1\",\"instruction\":\"Tap Search\",\"why\":\"It opens the lookup\"}") }, { call("done", "{\"summary\":\"x\"}") }))
+        GuideLoop(observer::observe, llm, onEvent = { events += it }, awaitAdvance = observer::awaitAdvance).run("t")
+        assertEquals("It opens the lookup", events.filterIsInstance<GuideEvent.Step>().single().step.why)
+    }
+
+    @Test
+    fun briefIsSentAsTrustedTaskContext() = runTest {
+        val observer = FakeObserver(listOf(screen("web", "Search")))
+        val llm = ScriptedLlm(listOf({ call("done", "{\"summary\":\"x\"}") }))
+        GuideLoop(observer::observe, llm, awaitAdvance = observer::awaitAdvance).run("check recalls", brief = "Use the NHTSA page first.")
+        val opening = llm.requests.first().last().toString()
+        assertTrue(opening.contains("<task_brief>") && opening.contains("Use the NHTSA page first."))
+    }
+
+    @Test
+    fun noBriefMeansNoBriefBlock() = runTest {
+        val observer = FakeObserver(listOf(screen("web", "Search")))
+        val llm = ScriptedLlm(listOf({ call("done", "{\"summary\":\"x\"}") }))
+        GuideLoop(observer::observe, llm, awaitAdvance = observer::awaitAdvance).run("t", brief = "  ")
+        assertTrue(!llm.requests.first().last().toString().contains("task_brief"))
+    }
+
+    @Test
+    fun typedFieldTextNeverReachesTheModel() = runTest {
+        val field = Element("e1", "edit", "SECRET-VALUE-123", null, null, listOf(0, 0, 100, 50), editable = true)
+        val observer = FakeObserver(listOf(Snapshot("x", "web", listOf(field))))
+        val llm = ScriptedLlm(listOf({ call("done", "{\"summary\":\"x\"}") }))
+        GuideLoop(observer::observe, llm, awaitAdvance = observer::awaitAdvance).run("t")
+        val sent = llm.requests.flatten().joinToString { it.toString() }
+        assertTrue(!sent.contains("SECRET-VALUE-123"))
+        assertTrue(sent.contains("typed text hidden"))
+    }
+
+    @Test
+    fun guideToolSchemaOffersWhyAndDescribesAskUserAsTerminal() {
+        val text = AgentTools.guideDefinitions().joinToString { it.toString() }
+        assertTrue(text.contains("\"why\""))
+        assertTrue(text.contains("END the session"))
+    }
 }
