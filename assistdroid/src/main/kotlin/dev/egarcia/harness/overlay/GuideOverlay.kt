@@ -41,7 +41,7 @@ class GuideOverlay(private val service: AccessibilityService) {
             val bounds = HighlightBounds.from(step.bounds)
             val frame = FrameLayout(service)
             if (bounds != null) frame.addView(highlightBox(), boxLayoutParams(bounds, topInset))
-            frame.addView(instructionBubble(step.instruction), bubbleLayoutParams(bounds, topInset))
+            frame.addView(instructionBubble(step.instruction, step.why), bubbleLayoutParams(bounds, topInset))
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -92,8 +92,8 @@ class GuideOverlay(private val service: AccessibilityService) {
         topMargin = bounds.top - topInset
     }
 
-    private fun instructionBubble(instruction: String) = TextView(service).apply {
-        text = instruction
+    private fun instructionBubble(instruction: String, why: String?) = TextView(service).apply {
+        text = if (why.isNullOrBlank()) instruction else "$instruction\n$why"
         setTextColor(Color.WHITE)
         textSize = 16f
         setPadding(32, 24, 32, 24)

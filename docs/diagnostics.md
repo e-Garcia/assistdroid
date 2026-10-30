@@ -5,7 +5,7 @@ instead of described. Settings > Developer > **Developer: export logs and sessio
 
 ## What is recorded
 
-Every agent task is recorded automatically (last 50 runs, `files/diagnostics/sessions.jsonl`, JSON lines):
+Every agent task and every guide-mode session (`"mode":"guide"`, outcome, steps, timing; task text only at Detail level) is recorded automatically (last 50 runs, `files/diagnostics/sessions.jsonl`, JSON lines):
 
 | Per run | Per step |
 |---|---|

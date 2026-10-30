@@ -1,0 +1,111 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: write  # the release step uploads the APK to the tag's release
+
+jobs:
+  build:
+    # Same runner label and prebuilt image as alice-mobile (JDK 17 + Android SDK, Node 20). The image has no NDK or
+    # CMake, which the local-Whisper build needs, so the first step installs them (a few hundred MB per run until
+    # they are baked into the image; see docs/ci.md).
+    runs-on: android
+    timeout-minutes: 60
+    container:
+      image: alice-android-ci:1
+      volumes:
+        # Shared with alice-mobile: already listed in the runner's container.valid_volumes.
+        - /home/egarcia-dev/.cache/forgejo-runner/android/gradle:/root/.gradle
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install NDK and CMake
+        run: |
+          : "${ANDROID_HOME:?ANDROID_HOME is not set in the image}"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --install "ndk;28.2.13676358" "cmake;3.22.1" >/dev/null
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      # Same debug key as the APKs built on ser-8, so installs update in place instead of needing a wipe.
+      # Repo secret ANDROID_DEBUG_KEYSTORE (base64 of ~/.android/debug.keystore on ser-8). Without it the build
+      # falls back to a fresh debug key and the APK will not install over a ser-8-signed one.
+      - name: Use the shared debug signing key
+        env:
+          KS: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
+        run: |
+          if [ -n "$KS" ]; then
+            mkdir -p ~/.android
+            printf '%s' "$KS" | base64 -d > ~/.android/debug.keystore
+            echo "using shared debug keystore"
+          else
+            echo "ANDROID_DEBUG_KEYSTORE not set, using a generated debug key"
+          fi
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon :assistdroid:testDebugUnitTest
+
+      - name: Android lint
+        run: ./gradlew --no-daemon :assistdroid:lintDebug
+
+      - name: Build debug APKs
+        run: ./gradlew --no-daemon -PabiOnly=arm64-v8a :assistdroid:assembleDebug :sample-app:assembleDebug
+
+      - name: Name the APK
+        id: apk
+        run: |
+          VER="$(grep -oP 'versionName = "\K[^"]+' assistdroid/build.gradle.kts)"
+          SHORT="$(git rev-parse --short HEAD)"
+          mkdir -p dist
+          cp assistdroid/build/outputs/apk/debug/assistdroid-debug.apk "dist/assistdroid-${VER}-${SHORT}.apk"
+          (cd dist && sha256sum *.apk > SHA256SUMS)
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          ls -la dist
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v3
+        with:
+          name: assistdroid-apk
+          path: dist/
+
+      - name: Upload reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v3
+        with:
+          name: reports
+          path: |
+            **/build/reports/
+            **/build/test-results/
+
+      # A release is cut whenever main carries a versionName that has no release yet (bump it and merge to publish
+      # v<version>), or when a v* tag is pushed by hand. Debug-signed, so releases are marked pre-release.
+      # Re-running a build for an existing version is a no-op.
+      - name: Publish release
+        if: github.event_name == 'push'
+        env:
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          VER: ${{ steps.apk.outputs.version }}
+        run: |
+          case "$REF" in refs/tags/*) TAG="$REF_NAME" ;; *) TAG="v$VER" ;; esac
+          API="$SERVER/api/v1/repos/$REPO"
+          AUTH="Authorization: token $TOKEN"
+          if curl -fsS -H "$AUTH" "$API/releases/tags/$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists, nothing to publish"; exit 0
+          fi
+          RESP="$(printf '{"tag_name":"%s","name":"AssistDroid %s","target_commitish":"%s","body":"Debug-signed build of %s. SHA256SUMS is attached.","prerelease":true}' \
+                    "$TAG" "$TAG" "$GITHUB_SHA" "$GITHUB_SHA" |
+                  curl -fsS -X POST -H "$AUTH" -H 'Content-Type: application/json' -d @- "$API/releases")"
+          ID="$(printf '%s' "$RESP" | grep -oE '"id":[0-9]+' | head -1 | cut -d: -f2)"
+          [ -n "$ID" ] || { echo "could not read release id"; exit 1; }
+          for f in dist/*; do
+            curl -fsS -X POST -H "$AUTH" -F "attachment=@$f" "$API/releases/$ID/assets?name=$(basename "$f")" >/dev/null
+            echo "attached $(basename "$f")"
+          done

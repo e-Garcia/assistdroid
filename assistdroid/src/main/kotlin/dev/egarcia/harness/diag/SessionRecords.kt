@@ -55,6 +55,8 @@ data class RunRecord(
     val task: String? = null,
     val summary: String? = null,
     val stepsDetail: List<StepRecord> = emptyList(),
+    /** null for a do-mode run, "guide" for a guide-mode session. */
+    val mode: String? = null,
 )
 
 /**
@@ -192,5 +194,45 @@ class SessionStore(private val file: File, private val maxRuns: Int = 50) {
     @Synchronized
     fun clear() {
         file.delete()
+    }
+}
+
+/** Records a guide-mode session as a [RunRecord] (mode = "guide"): outcome, steps and timing, no screen text. */
+class GuideRecorder(
+    private val runId: String,
+    private val taskChars: Int,
+    private val detailedTask: String?,
+    private val startPkg: String?,
+    private val onComplete: (RunRecord) -> Unit,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val started = clock()
+    private var steps = 0
+    private var done = false
+
+    fun onStep() { steps++ }
+
+    fun finish(result: AgentResult) {
+        val (name, reason) = when (result) {
+            is AgentResult.Done -> "done" to null
+            is AgentResult.NeedsUser -> "needs_user" to null
+            is AgentResult.Stopped -> "stopped" to result.reason.take(80)
+        }
+        emit(name, reason, result.steps, (result as? AgentResult.Done)?.summary)
+    }
+
+    fun aborted(reason: String) = emit("stopped", reason, steps, null)
+
+    private fun emit(result: String, reason: String?, stepCount: Int, summary: String?) {
+        if (done) return
+        done = true
+        onComplete(
+            RunRecord(
+                run = runId, startedAt = Instant.ofEpochMilli(started).toString(), durationMs = clock() - started,
+                result = result, reason = reason, steps = stepCount, taskChars = taskChars, startPkg = startPkg,
+                detailed = detailedTask != null, task = detailedTask, summary = if (detailedTask != null) summary else null,
+                mode = "guide",
+            ),
+        )
     }
 }
