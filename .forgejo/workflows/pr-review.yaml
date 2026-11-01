@@ -15,7 +15,7 @@ jobs:
     # (runner config, 2026-10-30), so the job reaches mac-studio by its MagicDNS name.
     steps:
       - name: Get review-guide
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0 on data.forgejo.org (2026-07-16)
         with:
           repository: alice-fleet/review-guide
           token: ${{ secrets.REVIEWER_TOKEN }}
