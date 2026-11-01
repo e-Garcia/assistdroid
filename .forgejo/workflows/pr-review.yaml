@@ -1,0 +1,33 @@
+name: PR review
+
+# Automated review by mac-studio's default model with the rules in alice-fleet/review-guide.
+# Comments only: it never approves, blocks or fails the PR. Copy this file to .forgejo/workflows/pr-review.yaml;
+# repo-specific rules go in .forgejo/REVIEW.md (read from the base branch).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  review:
+    runs-on: fractal-c
+    timeout-minutes: 45
+    # The default image (node:20-bookworm) has python3. fractal-c's runner gives job containers Tailscale DNS
+    # (runner config, 2026-10-30), so the job reaches mac-studio by its MagicDNS name.
+    steps:
+      - name: Get review-guide
+        uses: actions/checkout@v4
+        with:
+          repository: alice-fleet/review-guide
+          token: ${{ secrets.REVIEWER_TOKEN }}
+          path: .review-guide
+
+      - name: Review
+        env:
+          REVIEWER_TOKEN: ${{ secrets.REVIEWER_TOKEN }}
+          OMLX_REVIEW_KEY: ${{ secrets.OMLX_REVIEW_KEY }}
+          FORGEJO_URL: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          export REVIEW_GUIDE_SHA="$(git -C .review-guide rev-parse HEAD)"
+          python3 .review-guide/review.py --repo "$REPO" --pr "$PR"
