@@ -12,17 +12,21 @@ permissions:
 jobs:
   build:
     # Same runner label and prebuilt image as alice-mobile (JDK 17 + Android SDK, Node 20). The image has no NDK or
-    # CMake, which the local-Whisper build needs, so the first step installs them (a few hundred MB per run until
-    # they are baked into the image; see docs/ci.md).
+    # CMake, which the local-Whisper build needs. The first step installs them into host directories mounted over
+    # $ANDROID_HOME/ndk and $ANDROID_HOME/cmake, so only the first run downloads them; later runs find them installed
+    # (sdkmanager reads each package's package.xml) and skip the download (fractal-c, 2026-11-03; see docs/ci.md).
     runs-on: android
     timeout-minutes: 60
     container:
       image: alice-android-ci:1
       volumes:
-        # Shared with alice-mobile: already listed in the runner's container.valid_volumes.
+        # All under android/**, already listed in the runner's container.valid_volumes. Gradle home is shared with
+        # alice-mobile and mechainix.
         - /home/egarcia-dev/.cache/forgejo-runner/android/gradle:/root/.gradle
+        - /home/egarcia-dev/.cache/forgejo-runner/android/sdk-ndk:/opt/android-sdk/ndk
+        - /home/egarcia-dev/.cache/forgejo-runner/android/sdk-cmake:/opt/android-sdk/cmake
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0 on data.forgejo.org (2026-07-16)
 
       - name: Install NDK and CMake
         run: |
