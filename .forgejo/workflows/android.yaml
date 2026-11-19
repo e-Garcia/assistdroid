@@ -50,6 +50,17 @@ jobs:
             echo "ANDROID_DEBUG_KEYSTORE not set, using a generated debug key"
           fi
 
+      # gradle.lockfile per module (alice#222): what osv-scanner in Code checks reads. A dependency change without a
+      # re-lock otherwise fails the build with "part of the dependency lock state"; this names the fix instead.
+      - name: Dependency locks up to date
+        run: |
+          ./gradlew --no-daemon -q resolveAndLockAll --write-locks
+          if ! git diff --quiet -- '*gradle.lockfile'; then
+            git diff --stat -- '*gradle.lockfile'
+            echo "::error::gradle.lockfile is out of date: run ./gradlew resolveAndLockAll --write-locks and commit it"
+            exit 1
+          fi
+
       - name: Unit tests
         run: ./gradlew --no-daemon :assistdroid:testDebugUnitTest
 

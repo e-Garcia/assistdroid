@@ -24,3 +24,6 @@ __pycache__/
 /finetune/adapters/
 /finetune/fused/
 /finetune/*.gguf
+
+# Gradle writes an empty settings lock with --write-locks; nothing is locked there (alice#222)
+settings-gradle.lockfile
