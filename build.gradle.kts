@@ -11,9 +11,11 @@ plugins {
 // (Android Lint, Swift export, compiler plugins) and tests resolve as before, so their advisories do not fail PRs.
 // After changing a dependency: ./gradlew resolveAndLockAll --write-locks, then commit the changed gradle.lockfile(s);
 // a build whose resolution no longer matches its lockfile fails and says which module to re-lock.
-fun shipsInApp(configuration: String): Boolean =
-    !configuration.contains("test", ignoreCase = true) &&
-        listOf("CompileClasspath", "RuntimeClasspath", "CompileKlibraries").any { configuration.endsWith(it, ignoreCase = true) }
+fun shipsInApp(configuration: String): Boolean {
+    val shipped = listOf("CompileClasspath", "RuntimeClasspath", "CompileKlibraries")
+    return !configuration.contains("test", ignoreCase = true) &&
+        shipped.any { configuration.endsWith(it, ignoreCase = true) }
+}
 
 allprojects {
     dependencyLocking {
@@ -27,12 +29,15 @@ allprojects {
     tasks.register("resolveAndLockAll") {
         notCompatibleWithConfigurationCache("resolves configurations at execution time")
         doFirst {
-            require(gradle.startParameter.isWriteDependencyLocks) { "run as: ./gradlew resolveAndLockAll --write-locks" }
+            require(gradle.startParameter.isWriteDependencyLocks) {
+                "run as: ./gradlew resolveAndLockAll --write-locks"
+            }
         }
         // The dependency graph only (not the files): that is what locking records, and resolving files would ask
         // AGP to pick artifact variants it cannot pick outside a real build (variant ambiguity).
         doLast {
-            configurations.filter { it.isCanBeResolved && shipsInApp(it.name) }
+            configurations
+                .filter { it.isCanBeResolved && shipsInApp(it.name) }
                 .forEach { it.incoming.resolutionResult.allComponents }
         }
     }
