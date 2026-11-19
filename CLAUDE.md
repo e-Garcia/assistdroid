@@ -32,6 +32,10 @@ docs/              requirements, ADRs, guides
 ./gradlew :assistdroid:assembleDebug -PabiOnly=arm64-v8a     # phone-only APK (about 2 MB smaller)
 adb install -r assistdroid/build/outputs/apk/debug/assistdroid-debug.apk
 ```
+Dependencies are locked (`assistdroid/` and `sample-app/` `gradle.lockfile`, alice#222), so osv-scanner in Code checks
+sees the shipped libraries. After changing or adding a library: `./gradlew resolveAndLockAll --write-locks`, then commit
+the lockfiles. CI's "Dependency locks up to date" step fails with that fix when they are stale.
+
 Unit tests need no device. Live checks use an emulator (`google_apis`, API 34+) and the sample app; never point tests at real
 accounts or apps that hold money or credentials.
 
