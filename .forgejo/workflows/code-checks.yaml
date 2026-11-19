@@ -1,0 +1,39 @@
+name: Code checks
+
+# Linters and scanners from alice-fleet/review-guide checks.py: ktlint + detekt (Kotlin), ruff (Python), ShellCheck,
+# actionlint (workflows), gitleaks (the PR's commits), osv-scanner (changed dependency manifests). A PR fails only on
+# findings on the lines it adds or changes; older findings in the same files are counted, not failed.
+# Copy this file to .forgejo/workflows/code-checks.yaml. Per-repo settings go in .forgejo/REVIEW.md
+# (<!-- skip: ... -->, <!-- checks-off: ... -->) and the tools' own config files (.editorconfig, detekt.yml, ruff.toml).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  checks:
+    # ktlint and detekt need java: the android image. The pinned tools are cached in the runner's persistent Gradle
+    # volume. Config: .editorconfig (ktlint), config/detekt/detekt.yml.
+    runs-on: android
+    container:
+      image: alice-android-ci:1
+      volumes:
+        - /home/egarcia-dev/.cache/forgejo-runner/android/gradle:/root/.gradle
+    env:
+      CODE_CHECKS_TOOLS: /root/.gradle/code-checks-tools
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0 on data.forgejo.org (2026-07-16)
+        with:
+          fetch-depth: 0
+
+      - name: Get review-guide
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with:
+          repository: alice-fleet/review-guide
+          token: ${{ secrets.REVIEWER_TOKEN }}
+          path: .review-guide
+
+      - name: Checks on changed lines
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .review-guide/checks.py --base "$BASE_SHA"
